@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demi-cylindre oscillant</title>
+<style>
+:root{--bg:#f4f2ec;--card:#fff;--tx:#1c2733;--ac:#14507a;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#121820;--card:#1d2631;--tx:#e8edf3;--ac:#7fc0ee;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif}
+main{max-width:820px;margin:auto;padding:16px}
+h1,h2{color:var(--ac)}h2{font-size:1.1rem;margin-top:0}
+section{background:var(--card);border-radius:12px;padding:16px;margin-bottom:16px}
+canvas{width:100%;display:block}
+label{display:flex;gap:10px;align-items:center;margin:8px 0}input[type=range]{flex:1}
+button,select{font-size:1rem;padding:6px 16px}
+</style></head><body><main>
+<h1>Demi-cylindre oscillant</h1>
+<section>
+<label>Diamètre <select id="d"><option value="100">100 mm</option><option value="200">200 mm</option></select></label>
+<label>Amplitude θ0 <input id="a" type="range" min="1" max="90" value="30"><output id="av"></output></label>
+<canvas id="scene" width="780" height="300"></canvas>
+<p><button id="start">Start</button> <button id="stop">Stop</button> <button id="reset">Reset</button></p>
+<label>Vitesse <input id="v" type="range" min="0.1" max="3" step="0.1" value="1"><output id="vv">×1</output></label>
+<label>Manuel <input id="m" type="range" min="0" max="1" step="0.001" value="0"></label>
+<p id="info"></p>
+</section>
+<section><h2>θ(t) : complète (bleu), simplifiée (rouge pointillé)</h2><canvas id="plot" width="780" height="280"></canvas></section>
+<section><h2>Animation 3D (glisser pour tourner la vue)</h2><canvas id="c3" width="780" height="340" style="touch-action:none;cursor:grab"></canvas></section>
+<section><h2>Période selon l’amplitude : 100 mm (bleu), 200 mm (vert)</h2><canvas id="g1" width="780" height="280"></canvas></section>
+<section><h2>Portrait de phase : θ̇ (rad/s) selon θ (rad)</h2><canvas id="g2" width="780" height="280"></canvas></section>
+<section><h2>Énergies (J/kg) sur une période : cinétique (bleu), potentielle (rouge), totale (vert)</h2><canvas id="g3" width="780" height="280"></canvas></section>
+<section><h2>Résolution théorique</h2><ol>
+<li><b>Géométrie</b> : OG = d = 4R/(3π) ; J_O = mR²/2 ; J_G = J_O − md².</li>
+<li><b>Roulement sans glissement</b> : x_O = −Rθ, donc x_G = −Rθ + d sin θ et y_G = R − d cos θ.</li>
+<li><b>PFD</b> : T = m ẍ_G ; N = m(g + ÿ_G) ; J_G θ̈ = y_G T − d sin θ · N.</li>
+<li><b>Énergie</b> : Ec = ½ m (3R²/2 − 2Rd cos θ) θ̇² ; Ep = mg(R − d cos θ).</li>
+<li><b>Théorème de l’énergie cinétique ou Lagrange</b> : (3R²/2 − 2Rd cos θ) θ̈ + Rd sin θ θ̇² + g d sin θ = 0.</li>
+<li><b>Linéarisation</b> (θ petit) : θ̈ + ω0² θ = 0, avec ω0² = 8g / ((9π − 16) R).</li>
+<li><b>Solution</b> (lâcher sans vitesse) : θ(t) = θ0 cos(ω0 t) ; T0 = 2π/ω0.</li>
+<li><b>Grandes amplitudes</b> : l’énergie se conserve, d’où T = 4 ∫₀^θ0 √[ R(3/2 − 2k cos θ) / (2gk (cos θ − cos θ0)) ] dθ, avec k = 4/(3π).</li>
+<li><b>Application</b> : T0 = 0,556 s (R = 50 mm) et 0,786 s (R = 100 mm), quel que soit le matériau.</li>
+</ol></section>
+</main>
+<script>
+const $=id=>document.getElementById(id),g=9.81,k=4/(3*Math.PI),N=600;
+let ws,tc,yaw=.6,pitch=.4,R,th0,T,T0,data,p=0,run=true,last=null;
+function acc(q,w){return -k*Math.sin(q)*(R*w*w+g)/(R*(1.5-2*k*Math.cos(q)))}
+function per(R,th0){let s=0,h=Math.PI/2/200;
+for(let i=0;i<200;i++){const q=2*Math.asin(Math.sin(th0/2)*Math.sin((i+.5)*h));s+=Math.sqrt(1.5-2*k*Math.cos(q))/Math.cos(q/2)*h}
+return 4*Math.sqrt(R/(g*k))*s}
+function graph(id,series,mark){const c=$(id).getContext('2d'),all=series.flatMap(e=>e.pts),xs=all.map(e=>e[0]),ys=all.map(e=>e[1]),
+x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),X=x=>60+700*(x-x0)/(x1-x0),Y=y=>245-225*(y-y0)/(y1-y0);
+c.clearRect(0,0,780,280);c.strokeStyle='gray';c.lineWidth=1;c.strokeRect(60,20,700,225);
+c.fillStyle=getComputedStyle(document.body).color;c.font='14px sans-serif';
+c.fillText(y1.toFixed(2),8,28);c.fillText(y0.toFixed(2),8,245);c.fillText(x0.toFixed(2),60,265);c.fillText(x1.toFixed(2),720,265);
+for(const e of series){c.strokeStyle=e.col;c.lineWidth=2;c.beginPath();e.pts.forEach(([x,y])=>c.lineTo(X(x),Y(y)));c.stroke()}
+if(mark)disc(c,X(mark[0]),Y(mark[1]),'#d32f2f',6)}
+function view3d(q){const c=$('c3').getContext('2d'),r=R,e=R*.8,cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+const P=([x,y,z])=>{const X=x*cy+z*sy,Z=z*cy-x*sy;return[390+1300*X,250-1300*(y*cp-Z*sp),y*sp+Z*cp]};
+const face=(v,col)=>{c.fillStyle=col;c.strokeStyle='#123';c.lineWidth=1;c.beginPath();v.forEach(a=>c.lineTo(a[0],a[1]));c.closePath();c.fill();c.stroke()};
+c.clearRect(0,0,780,340);
+face([[-.25,0,-.1],[.25,0,-.1],[.25,0,.1],[-.25,0,.1]].map(P),'#8886');
+const arc=z=>Array.from({length:25},(_,i)=>{const a=Math.PI+q+Math.PI*i/24;return P([-r*q+r*Math.cos(a),r+r*Math.sin(a),z])});
+const A=arc(-e/2),B=arc(e/2),F=[[A,'#4a82b8'],[B,'#5a99d4'],[[A[0],B[0],B[24],A[24]],'#9cc6ea']];
+for(let i=0;i<24;i++)F.push([[A[i],A[i+1],B[i+1],B[i]],'#3d6f9e']);
+const z=v=>v.reduce((s,a)=>s+a[2],0)/v.length;F.sort((a,b)=>z(a[0])-z(b[0])).forEach(f=>face(f[0],f[1]))}
+function init(){
+R=$('d').value/2000;th0=$('a').value*Math.PI/180;$('av').textContent=$('a').value+'°';
+let s=0,h=Math.PI/2/200;
+for(let i=0;i<200;i++){const q=2*Math.asin(Math.sin(th0/2)*Math.sin((i+.5)*h));s+=Math.sqrt(1.5-2*k*Math.cos(q))/Math.cos(q/2)*h}
+T=4*Math.sqrt(R/(g*k))*s;T0=2*Math.PI*Math.sqrt((9*Math.PI-16)*R/(8*g));
+let q=th0,w=0;const dt=T/N;data=[q];ws=[0];
+for(let i=0;i<N;i++){
+const a=acc(q,w),b=acc(q+dt/2*w,w+dt/2*a),w2=w+dt/2*a,w3=w+dt/2*b,c=acc(q+dt/2*w2,w3),w4=w+dt*c,e=acc(q+dt*w3,w4);
+q+=dt/6*(w+2*w2+2*w3+w4);w+=dt/6*(a+2*b+2*c+e);data.push(q);ws.push(w)}
+tc=[[.05,'#2f7de1'],[.1,'#2e9d4a']].map(([r,col])=>({col,pts:Array.from({length:90},(_,i)=>[i+1,per(r,(i+1)*Math.PI/180)])}));
+p=0}
+function disc(c,x,y,col,r=5){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,7);c.fill()}
+function draw(){
+const q=data[Math.round(p*N)],tx=getComputedStyle(document.body).color;
+let c=$('scene').getContext('2d');c.clearRect(0,0,780,300);
+const r=R*1400,ox=390-r*q,oy=290-r;
+c.strokeStyle=tx;c.lineWidth=3;c.beginPath();c.moveTo(0,290);c.lineTo(780,290);c.stroke();
+c.fillStyle='#5a99d4';c.beginPath();c.arc(ox,oy,r,-q,Math.PI-q);c.closePath();c.fill();c.stroke();
+disc(c,ox,oy,tx);disc(c,ox+k*r*Math.sin(q),oy+k*r*Math.cos(q),'#d32f2f');disc(c,ox,290,'#2e9d4a');
+c=$('plot').getContext('2d');c.clearRect(0,0,780,280);
+const X=u=>50+710*u,Y=v=>130-110*v/th0;
+c.strokeStyle='gray';c.fillStyle=tx;c.font='14px sans-serif';c.lineWidth=1;
+c.beginPath();c.moveTo(50,10);c.lineTo(50,250);c.moveTo(50,130);c.lineTo(760,130);c.stroke();
+c.fillText($('a').value+'°',8,25);c.fillText('−'+$('a').value+'°',8,245);
+c.fillText('0',35,135);c.fillText(T.toFixed(3)+' s',710,270);
+const trace=(f,col,dash)=>{c.strokeStyle=col;c.lineWidth=2;c.setLineDash(dash);c.beginPath();
+for(let i=0;i<=N;i++)c.lineTo(X(i/N),Y(f(i)));c.stroke();c.setLineDash([])};
+trace(i=>data[i],'#2f7de1',[]);trace(i=>th0*Math.cos(2*Math.PI*i/N*T/T0),'#d32f2f',[7,5]);
+disc(c,X(p),Y(q),'#2f7de1',7);
+$('info').textContent=`t = ${(p*T).toFixed(3)} s · θ = ${(q*180/Math.PI).toFixed(1)}° · T = ${T.toFixed(3)} s · T0 = ${T0.toFixed(3)} s`;
+$('m').value=p;
+view3d(q);
+graph('g1',tc,[+$('a').value,T]);
+graph('g2',[{col:'#2f7de1',pts:data.map((v,i)=>[v,ws[i]])}],[q,ws[Math.round(p*N)]]);
+const d=k*R,E=data.map((v,i)=>[i*T/N,.5*(1.5*R*R-2*R*d*Math.cos(v))*ws[i]**2,g*d*(1-Math.cos(v))]);
+graph('g3',[{col:'#2f7de1',pts:E.map(e=>[e[0],e[1]])},{col:'#d32f2f',pts:E.map(e=>[e[0],e[2]])},{col:'#2e9d4a',pts:E.map(e=>[e[0],e[1]+e[2]])}])}
+function frame(now){if(run&&last!==null)p=(p+Math.min(now-last,100)*+$('v').value/1000/T)%1;last=now;draw();requestAnimationFrame(frame)}
+$('v').oninput=()=>$('vv').textContent='×'+$('v').value;
+$('d').onchange=$('a').oninput=init;
+$('start').onclick=()=>run=true;$('stop').onclick=()=>run=false;
+$('reset').onclick=()=>{run=false;p=0};
+$('m').oninput=()=>{run=false;p=+$('m').value};
+let drag=null;const cv=$('c3');
+cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+cv.onpointerup=cv.onpointercancel=()=>drag=null;
+cv.onpointermove=e=>{if(!drag)return;yaw+=(e.clientX-drag[0])*.01;pitch=Math.max(0,Math.min(1.4,pitch+(e.clientY-drag[1])*.01));drag=[e.clientX,e.clientY]};
+init();requestAnimationFrame(frame);
+</script></body></html>
